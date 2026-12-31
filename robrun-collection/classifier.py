@@ -52,7 +52,7 @@ def _inference_worker_count(task_count: int) -> int:
         return 1
 
     cpu_count_fn = getattr(os, "process_cpu_count", os.cpu_count)
-    available_cpus = cpu_count_fn() or 1
+    available_cpus = cpu_count_fn() or os.cpu_count() or 1
     configured = os.environ.get("ROB_RUN_WORKERS")
     try:
         requested = int(configured) if configured is not None else available_cpus
