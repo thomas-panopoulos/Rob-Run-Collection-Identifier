@@ -40,10 +40,27 @@ CELL_PIXELS = 62.2
 TEMPLATE_SCALES = (0.390, 0.398, 0.402, 0.404, 0.406, 0.410, 0.414)
 MASK_ALPHA_THRESHOLD = 220
 COARSE_MIN_SCORE = 0.58
-WORKERS = max(1, min(16, os.cpu_count() or 1))
+MAX_WORKERS = 16
+
+
+def _inference_worker_count(task_count: int) -> int:
+    """Choose a bounded worker count; ROB_RUN_WORKERS can limit local CPU use."""
+    if task_count < 2:
+        return 1
+
+    cpu_count_fn = getattr(os, "process_cpu_count", os.cpu_count)
+    available_cpus = cpu_count_fn() or 1
+    configured = os.environ.get("ROB_RUN_WORKERS")
+    try:
+        requested = int(configured) if configured is not None else available_cpus
+    except ValueError:
+        requested = available_cpus
+
+    return max(1, min(task_count, available_cpus, requested, MAX_WORKERS))
 
 
 _FEATURE_BANK_CACHE: FeatureBankCache | None = None
+
 
 def parse_item_size(value: Any) -> tuple[int, int] | None:
     if not isinstance(value, str):
@@ -393,8 +410,9 @@ def classify_inventory(
     prepared_items = _get_feature_banks(templates)
     candidates: list[tuple[float, Template, tuple[int, int, int, int]]] = []
 
-    if WORKERS > 1 and len(prepared_items) > 16:
-        with ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="match") as pool:
+    worker_count = _inference_worker_count(len(prepared_items))
+    if worker_count > 1 and len(prepared_items) >= 4:
+        with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="match") as pool:
             for found in pool.map(
                 lambda item: _match_item_candidates(
                     item,
