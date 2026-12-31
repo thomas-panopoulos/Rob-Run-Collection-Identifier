@@ -34,7 +34,7 @@ class ParallelInferenceTests(unittest.TestCase):
                 self.assertEqual(classifier._inference_worker_count(2), 2)
                 self.assertEqual(classifier._inference_worker_count(1), 1)
 
-    def test_inventory_inference_dispatches_templates_to_thread_pool(self):
+    def test_inventory_inference_dispatches_templates_to_shared_thread_pool(self):
         image = np.zeros((558, 372, 3), dtype=np.uint8)
         pool = MagicMock()
         pool.map.return_value = [[], [], [], []]
@@ -42,10 +42,8 @@ class ParallelInferenceTests(unittest.TestCase):
         with (
             patch.object(classifier, "_get_feature_banks", return_value=[object()] * 4),
             patch.object(classifier, "_match_item_candidates", return_value=[]),
-            patch.object(classifier, "_inference_worker_count", return_value=4),
-            patch.object(classifier, "ThreadPoolExecutor") as executor,
+            patch.object(classifier, "_INFERENCE_EXECUTOR", pool),
         ):
-            executor.return_value.__enter__.return_value = pool
             results = classifier.classify_inventory(
                 image,
                 (0, 0, 372, 558),
@@ -53,7 +51,6 @@ class ParallelInferenceTests(unittest.TestCase):
             )
 
         self.assertEqual(results, [])
-        executor.assert_called_once_with(max_workers=4, thread_name_prefix="match")
         pool.map.assert_called_once()
 
 
