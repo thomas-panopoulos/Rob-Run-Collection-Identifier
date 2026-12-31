@@ -412,6 +412,7 @@ class AppState:
                     if self.seen_files.get(shot) == signature:
                         continue
 
+                stable_read = False
                 try:
                     # Steam can expose the directory entry before the image is fully flushed.
                     time.sleep(0.12)
@@ -421,6 +422,7 @@ class AppState:
                     raw = shot.read_bytes()
                     if len(raw) != signature[1]:
                         continue
+                    stable_read = True
                     self.analyze_image_bytes(raw, shot.name)
                     with self.lock:
                         self.seen_files[shot] = signature
@@ -433,6 +435,10 @@ class AppState:
                                 self.seen_files.pop(shot, None)
                 except Exception as err:
                     with self.lock:
+                        if stable_read:
+                            # Don't repeatedly decode a permanently invalid screenshot.
+                            # A later write changes the signature and will still be retried.
+                            self.seen_files[shot] = signature
                         self.status = f"Error reading {shot.name}: {err}"
 
             # Drop stale entries so the signature map stays bounded as Steam rotates screenshots.
