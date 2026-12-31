@@ -7,6 +7,8 @@ import argparse
 import base64
 import json
 import mimetypes
+import secrets
+import hmac
 import sys
 import threading
 import time
@@ -85,7 +87,7 @@ def locate_inventory_boxes(image_bgr: np.ndarray) -> list[tuple[int, int, int, i
     eh = eh[: hh * 2, : hw * 2].reshape(hh, 2, hw, 2).max(axis=(1, 3))
 
     unit = h / 1080.0
-    scales = [round(float(v), 3) for v in np.arange(max(0.45, unit * 0.6), min(3.2, unit * 1.75) + 0.001, 0.04)]
+    scales = [round(float(v), 3) for v in np.arange(max(0.45, unit * 0.6), min(3.2, unit * 1.75) + 0.001, 0.02)]
     best: tuple[float, float, np.ndarray, float] | None = None
     for scale in scales:
         scores = _lattice_scores(ev, eh, scale)
@@ -111,22 +113,31 @@ def locate_inventory_boxes(image_bgr: np.ndarray) -> list[tuple[int, int, int, i
     bag_x, bag_y = max(peaks, key=lambda p: p[0])
     boxes: list[tuple[int, int, int, int]] = []
 
-    cx_half = (bag_x * 2 - 415.0 * scale) / 2.0
-    if cx_half >= 0:
-        margin = max(4, int(round(0.35 * pitch)))
-        sx1 = max(0, int(round(cx_half - margin)))
-        sx2 = min(scores.shape[1], int(round(cx_half + margin)))
-        sy1 = max(0, int(round(bag_y - margin)))
-        sy2 = min(scores.shape[0], int(round(bag_y + margin)))
-        if sx2 > sx1 and sy2 > sy1:
-            sub = scores[sy1:sy2, sx1:sx2]
-            cy_rel, cx_rel = np.unravel_index(int(np.argmax(sub)), sub.shape)
-            if float(sub[cy_rel, cx_rel]) >= LATTICE_MIN:
-                lx = max(0, (sx1 + int(cx_rel)) * 2)
-                ly = max(0, (sy1 + int(cy_rel)) * 2)
-                gw = min(w - lx, round(6 * CELL_REF * scale))
-                gh = min(h - ly, round(9 * CELL_REF * scale))
-                boxes.append((lx, ly, gw, gh))
+    left_peaks = [point for point in peaks if point[0] < bag_x]
+    storage_peak = max(left_peaks, key=lambda point: point[0]) if left_peaks else None
+    if storage_peak is not None:
+        lx, ly = storage_peak[0] * 2, storage_peak[1] * 2
+        gw = min(w - lx, round(6 * CELL_REF * scale))
+        gh = min(h - ly, round(9 * CELL_REF * scale))
+        if gw > 0 and gh > 0:
+            boxes.append((lx, ly, gw, gh))
+    else:
+        cx_half = (bag_x * 2 - 415.0 * scale) / 2.0
+        if cx_half >= 0:
+            margin = max(4, int(round(0.35 * pitch)))
+            sx1 = max(0, int(round(cx_half - margin)))
+            sx2 = min(scores.shape[1], int(round(cx_half + margin)))
+            sy1 = max(0, int(round(bag_y - margin)))
+            sy2 = min(scores.shape[1], int(round(bag_y + margin)))
+            if sx2 > sx1 and sy2 > sy1:
+                sub = scores[sy1:sy2, sx1:sx2]
+                cy_rel, cx_rel = np.unravel_index(int(np.argmax(sub)), sub.shape)
+                if float(sub[cy_rel, cx_rel]) >= LATTICE_MIN:
+                    lx = max(0, (sx1 + int(cx_rel)) * 2)
+                    ly = max(0, (sy1 + int(cy_rel)) * 2)
+                    gw = min(w - lx, round(6 * CELL_REF * scale))
+                    gh = min(h - ly, round(9 * CELL_REF * scale))
+                    boxes.append((lx, ly, gw, gh))
 
     bx = max(0, bag_x * 2)
     by = max(0, bag_y * 2)
@@ -664,6 +675,7 @@ HTML = """<!doctype html>
 <div id="status" class="status">Starting…</div>
 
 <script>
+const CSRF_TOKEN = "__CSRF_TOKEN__";
 let lastId = null;
 let lastFolder = "";
 let activeSlugs = new Set();
@@ -777,7 +789,7 @@ async function uploadFile(file) {
   document.getElementById("status").textContent = `Analyzing ${file.name}…`;
   const res = await fetch("/api/analyze", {
     method: "POST",
-    headers: { "X-Filename": file.name },
+    headers: { "X-Filename": file.name, "X-CSRF-Token": CSRF_TOKEN },
     body: file,
   });
   const out = await res.json();
@@ -796,7 +808,7 @@ document.getElementById("fileInput").addEventListener("change", e => {
 document.getElementById("recycleChk").addEventListener("change", async e => {
   await fetch("/api/settings", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": CSRF_TOKEN },
     body: JSON.stringify({ auto_recycle: e.target.checked }),
   });
   poll();
@@ -806,7 +818,7 @@ document.getElementById("reBtn").addEventListener("click", async () => {
   btn.disabled = true;
   document.getElementById("status").textContent = "Scanning latest screenshot…";
   try {
-    await fetch("/api/reanalyze", { method: "POST" });
+    await fetch("/api/reanalyze", { method: "POST", headers: { "X-CSRF-Token": CSRF_TOKEN } });
     await poll();
   } finally {
     btn.disabled = false;
@@ -844,6 +856,8 @@ setInterval(poll, 700);
 
 
 def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
+    csrf_token = secrets.token_urlsafe(32)
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return
@@ -858,7 +872,7 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             if self.path == "/" or self.path.startswith("/?"):
-                body = HTML.encode("utf-8")
+                body = HTML.replace("__CSRF_TOKEN__", csrf_token).encode("utf-8")
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -899,7 +913,22 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
             self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length", "0"))
+            expected_host = f"127.0.0.1:{self.server.server_port}"
+            allowed_hosts = {expected_host, f"localhost:{self.server.server_port}"}
+            origin = self.headers.get("Origin", "")
+            allowed_origins = {f"http://127.0.0.1:{self.server.server_port}", f"http://localhost:{self.server.server_port}"}
+            supplied_token = self.headers.get("X-CSRF-Token", "")
+            if (self.headers.get("Host", "").lower() not in allowed_hosts or origin not in allowed_origins or not hmac.compare_digest(supplied_token, csrf_token)):
+                self._json(HTTPStatus.FORBIDDEN, {"error": "Request origin could not be verified."})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length"})
+                return
+            if length < 0 or length > 25 * 1024 * 1024:
+                self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "Request body is too large."})
+                return
             raw = self.rfile.read(length) if length > 0 else b""
             if self.path == "/api/analyze":
                 name = self.headers.get("X-Filename", "screenshot.png")
