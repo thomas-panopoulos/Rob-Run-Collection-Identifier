@@ -869,7 +869,9 @@ async function uploadFile(file) {
 }
 
 document.getElementById("fileInput").addEventListener("change", e => {
-  if (e.target.files[0]) uploadFile(e.target.files[0]);
+  const file = e.target.files[0];
+  if (file) uploadFile(file);
+  e.target.value = "";
 });
 document.getElementById("recycleChk").addEventListener("change", async e => {
   try {
