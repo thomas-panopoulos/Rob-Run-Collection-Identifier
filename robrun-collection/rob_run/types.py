@@ -9,6 +9,7 @@ import numpy as np
 
 
 CatalogSize: TypeAlias = tuple[int, int]
+InventoryBox: TypeAlias = tuple[int, int, int, int]
 
 
 class ClassificationError(Exception):
@@ -62,6 +63,7 @@ class TemplateVariant:
 
 
 CoarseTemplate: TypeAlias = tuple[tuple[int, int], PreparedTemplate]
+TemplateCandidate: TypeAlias = tuple[float, Template, InventoryBox]
 
 
 @dataclass(frozen=True)
@@ -82,11 +84,13 @@ __all__ = [
     "ClassificationError",
     "CoarseTemplate",
     "FeatureBankCache",
+    "InventoryBox",
     "ItemMatch",
     "PreparedItem",
     "PreparedTemplate",
     "SyncError",
     "Template",
+    "TemplateCandidate",
     "TemplateGroups",
     "TemplateVariant",
 ]
