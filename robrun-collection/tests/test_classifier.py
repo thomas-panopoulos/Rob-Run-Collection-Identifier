@@ -76,6 +76,34 @@ class InventoryClassifierTests(unittest.TestCase):
         second = classifier._get_feature_banks(self.templates)
         self.assertIs(first, second)
 
+    def test_ambiguity_requires_a_similarly_scored_different_item(self):
+        other = classifier.Template(
+            slug="different-item",
+            name="Different Item",
+            icon="different_item",
+            width_cells=2,
+            height_cells=1,
+            color=self.target.color,
+            mask=self.target.mask,
+        )
+        rect = (10, 20, 50, 40)
+
+        self.assertTrue(
+            classifier._is_ambiguous_candidate(
+                0.99, self.target, rect, [(0.98, other, rect)], 0.025
+            )
+        )
+        self.assertFalse(
+            classifier._is_ambiguous_candidate(
+                0.50, self.target, rect, [(0.99, other, rect)], 0.025
+            )
+        )
+        self.assertFalse(
+            classifier._is_ambiguous_candidate(
+                0.99, self.target, rect, [(0.98, self.target, rect)], 0.025
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
