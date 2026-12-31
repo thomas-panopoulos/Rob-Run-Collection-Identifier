@@ -324,7 +324,7 @@ def _match_item_candidates(
         return []
 
     order = np.argsort(scores[yy, xx])[::-1][:80]
-    candidates: list[tuple[float, Template, tuple[int, int, int, int]]] = []
+    candidates: list[TemplateCandidate] = []
     region_h, region_w = gray_f.shape
 
     for index in order:
@@ -360,7 +360,7 @@ def _match_item_candidates(
 def classify_inventory(
     image_bgr: np.ndarray,
     box: InventoryBox,
-    templates: dict[tuple[int, int], list[Template]],
+    templates: TemplateGroups,
     *,
     min_confidence: float = 0.82,
     ambiguity_margin: float = 0.025,
@@ -411,7 +411,7 @@ def classify_inventory(
     min_color = min_confidence
 
     prepared_items = _get_feature_banks(templates)
-    candidates: list[tuple[float, Template, tuple[int, int, int, int]]] = []
+    candidates: list[TemplateCandidate] = []
 
     worker_count = _inference_worker_count(len(prepared_items))
     if worker_count > 1 and len(prepared_items) >= 4:
