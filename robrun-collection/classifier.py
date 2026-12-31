@@ -311,6 +311,22 @@ def _overlaps(a: ItemMatch, b: ItemMatch) -> bool:
     )
 
 
+def _is_ambiguous_candidate(
+    score: float,
+    template: Template,
+    rect: ImageRect,
+    candidates: list[TemplateCandidate],
+    ambiguity_margin: float,
+) -> bool:
+    """Flag a match only when a different item has a similarly strong overlapping score."""
+    return any(
+        other.slug != template.slug
+        and abs(score - value) < ambiguity_margin
+        and _rect_overlap(rect, other_rect) > 0.5
+        for value, other, other_rect in candidates
+    )
+
+
 def _match_item_candidates(
     item: PreparedItem,
     coarse_img: np.ndarray,
@@ -479,12 +495,7 @@ def classify_inventory(
         )
         if any(_overlaps(candidate_match, chosen) for chosen in accepted):
             continue
-        ambiguous = any(
-            other.slug != template.slug
-            and score - value < ambiguity_margin
-            and _rect_overlap(rect, other_rect) > 0.5
-            for value, other, other_rect in candidates
-        )
+        ambiguous = _is_ambiguous_candidate(score, template, rect, candidates, ambiguity_margin)
         used_rects.append(rect)
         accepted.append(
             ItemMatch(
