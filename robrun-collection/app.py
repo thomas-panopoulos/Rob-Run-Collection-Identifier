@@ -29,7 +29,7 @@ import cleanup
 import highlight_collections
 import steam_watcher
 
-from rob_run.types import InventoryBox, ItemMatch
+from rob_run.types import ClassificationError, InventoryBox, ItemMatch
 
 if getattr(sys, "frozen", False):
     ROOT = Path(sys.executable).resolve().parent
@@ -100,7 +100,7 @@ def locate_inventory_boxes(image_bgr: np.ndarray) -> list[InventoryBox]:
             best = (top, scale, scores, CELL_REF * scale / 2.0)
 
     if best is None or best[0] < LATTICE_MIN:
-        raise classifier.ClassificationError("Could not find a 6×9 inventory grid in this screenshot.")
+        raise ClassificationError("Could not find a 6×9 inventory grid in this screenshot.")
 
     top, scale, scores, pitch = best
     peaks: list[tuple[int, int]] = []
@@ -300,7 +300,7 @@ class AppState:
         arr = np.frombuffer(raw, dtype=np.uint8)
         image = cv2.imdecode(arr, cv2.IMREAD_COLOR)
         if image is None:
-            raise classifier.ClassificationError("Could not decode image file.")
+            raise ClassificationError("Could not decode image file.")
         t0 = time.monotonic()
         boxes = locate_inventory_boxes(image)
         h, w = image.shape[:2]
@@ -1023,7 +1023,7 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 try:
                     result = state.reanalyze_latest()
                     if result is None:
-                        raise classifier.ClassificationError("No screenshot is available to re-scan yet.")
+                        raise ClassificationError("No screenshot is available to re-scan yet.")
                 except Exception as err:
                     message = f"Re-scan failed: {err}"
                     state.set_status(message)
