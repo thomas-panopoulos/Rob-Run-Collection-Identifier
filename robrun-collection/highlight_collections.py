@@ -14,7 +14,7 @@ import numpy as np
 
 import classifier
 
-from rob_run.types import ClassificationError, ItemMatch
+from rob_run.types import ClassificationError, ImageRect, ItemMatch
 
 CYAN = (255, 255, 0)  # OpenCV BGR
 
@@ -63,7 +63,7 @@ def collection_matches(
 def draw_highlights(
     image: np.ndarray,
     matches: Iterable[ItemMatch],
-    box: tuple[int, int, int, int],
+    box: ImageRect,
     *,
     thickness: int = 4,
 ) -> np.ndarray:
@@ -79,7 +79,7 @@ def draw_highlights(
     return output
 
 
-def parse_box(value: str) -> tuple[int, int, int, int]:
+def parse_box(value: str) -> ImageRect:
     try:
         values = tuple(int(part.strip()) for part in value.split(","))
     except ValueError:
