@@ -29,6 +29,8 @@ import cleanup
 import highlight_collections
 import steam_watcher
 
+from rob_run.types import InventoryBox, ItemMatch
+
 if getattr(sys, "frozen", False):
     ROOT = Path(sys.executable).resolve().parent
     BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", ROOT))
@@ -69,7 +71,7 @@ def _lattice_scores(ev: np.ndarray, eh: np.ndarray, scale: float, rows: int = 9,
     return np.minimum(on_v - off_v, on_h - off_h)
 
 
-def locate_inventory_boxes(image_bgr: np.ndarray) -> list[tuple[int, int, int, int]]:
+def locate_inventory_boxes(image_bgr: np.ndarray) -> list[InventoryBox]:
     """Use the full image if already cropped to 6x9; otherwise locate all 6x9 grids (storage + bag)."""
     h, w = image_bgr.shape[:2]
     cell_w = w / classifier.COLUMNS
@@ -113,7 +115,7 @@ def locate_inventory_boxes(image_bgr: np.ndarray) -> list[tuple[int, int, int, i
 
     # Rightmost strong peak is the bag; then check directly to its left for storage/container.
     bag_x, bag_y = max(peaks, key=lambda p: p[0])
-    boxes: list[tuple[int, int, int, int]] = []
+    boxes: list[InventoryBox] = []
 
     left_peaks = [point for point in peaks if point[0] < bag_x]
     storage_peak = max(left_peaks, key=lambda point: point[0]) if left_peaks else None
@@ -260,7 +262,7 @@ class AppState:
             self.auto_recycle = bool(enabled)
             self.status = "Auto-Recycle enabled (analyzed F12 shots move to Recycle Bin)" if self.auto_recycle else "Auto-Recycle disabled"
 
-    def _build_collections(self, matches: list[classifier.ItemMatch]) -> list[dict[str, Any]]:
+    def _build_collections(self, matches: list[ItemMatch]) -> list[dict[str, Any]]:
         found_slugs = {m.slug for m in matches}
         touched: list[dict[str, Any]] = []
         for recipe in self.recipes:
@@ -305,7 +307,7 @@ class AppState:
 
         recipe_tiers = {r["id"]: r["tier"] for r in self.recipes}
         tier_priority = {"unique": 0, "rare": 1, "basic": 2}
-        all_selected: list[classifier.ItemMatch] = []
+        all_selected: list[ItemMatch] = []
         items_out = []
         for box in boxes:
             dets = classifier.classify_inventory(image, box, self.templates)
