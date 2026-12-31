@@ -14,6 +14,8 @@ import numpy as np
 
 import classifier
 
+from rob_run.types import ClassificationError, ItemMatch
+
 CYAN = (255, 255, 0)  # OpenCV BGR
 
 
@@ -21,9 +23,9 @@ def load_collection_data(path: Path) -> tuple[set[str], dict[str, list[str]]]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
-        raise classifier.ClassificationError(f"Could not read collection recipes ({error.__class__.__name__}).") from None
+        raise ClassificationError(f"Could not read collection recipes ({error.__class__.__name__}).") from None
     if not isinstance(data, dict) or not isinstance(data.get("recipes"), list):
-        raise classifier.ClassificationError("Collection data is missing its recipes list.")
+        raise ClassificationError("Collection data is missing its recipes list.")
 
     member_slugs: set[str] = set()
     recipes_for_slug: dict[str, list[str]] = {}
@@ -40,16 +42,16 @@ def load_collection_data(path: Path) -> tuple[set[str], dict[str, list[str]]]:
                 member_slugs.add(slug)
                 recipes_for_slug.setdefault(slug, []).append(recipe_id)
     if not member_slugs:
-        raise classifier.ClassificationError("No collection ingredient slugs were found.")
+        raise ClassificationError("No collection ingredient slugs were found.")
     return member_slugs, recipes_for_slug
 
 
 def collection_matches(
-    matches: Iterable[classifier.ItemMatch],
+    matches: Iterable[ItemMatch],
     member_slugs: set[str],
     *,
     min_confidence: float,
-) -> list[classifier.ItemMatch]:
+) -> list[ItemMatch]:
     """Keep only high-confidence, non-ambiguous detections that are recipe ingredients."""
     return [
         match
@@ -60,7 +62,7 @@ def collection_matches(
 
 def draw_highlights(
     image: np.ndarray,
-    matches: Iterable[classifier.ItemMatch],
+    matches: Iterable[ItemMatch],
     box: tuple[int, int, int, int],
     *,
     thickness: int = 4,
@@ -117,7 +119,7 @@ def main() -> int:
         detections = classifier.classify_inventory(image, box, templates)
         selected = collection_matches(detections, members, min_confidence=args.min_confidence)
         output = draw_highlights(image, selected, box)
-    except (classifier.ClassificationError, cv2.error, OSError) as error:
+    except (ClassificationError, cv2.error, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
 
