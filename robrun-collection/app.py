@@ -128,7 +128,7 @@ def locate_inventory_boxes(image_bgr: np.ndarray) -> list[tuple[int, int, int, i
             sx1 = max(0, int(round(cx_half - margin)))
             sx2 = min(scores.shape[1], int(round(cx_half + margin)))
             sy1 = max(0, int(round(bag_y - margin)))
-            sy2 = min(scores.shape[1], int(round(bag_y + margin)))
+            sy2 = min(scores.shape[0], int(round(bag_y + margin)))
             if sx2 > sx1 and sy2 > sy1:
                 sub = scores[sy1:sy2, sx1:sx2]
                 cy_rel, cx_rel = np.unravel_index(int(np.argmax(sub)), sub.shape)
