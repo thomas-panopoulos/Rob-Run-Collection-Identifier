@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import threading
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -62,7 +63,17 @@ def _inference_worker_count(task_count: int) -> int:
     return max(1, min(task_count, available_cpus, requested, MAX_WORKERS))
 
 
+# A single shared pool prevents concurrent uploads and the screenshot watcher
+# from each creating their own full-size worker pool.
+_INFERENCE_WORKER_LIMIT = _inference_worker_count(MAX_WORKERS)
+_INFERENCE_EXECUTOR = (
+    ThreadPoolExecutor(max_workers=_INFERENCE_WORKER_LIMIT, thread_name_prefix="match")
+    if _INFERENCE_WORKER_LIMIT > 1
+    else None
+)
+
 _FEATURE_BANK_CACHE: FeatureBankCache | None = None
+_FEATURE_BANK_CACHE_LOCK = threading.Lock()
 
 
 def parse_item_size(value: Any) -> tuple[int, int] | None:
@@ -274,12 +285,13 @@ def _get_feature_banks(
 ) -> list[PreparedItem]:
     """Reuse prepared template banks for repeated screenshots with the same catalog."""
     global _FEATURE_BANK_CACHE
-    cached = _FEATURE_BANK_CACHE
-    if cached is not None and cached[0] is templates:
-        return cached[1]
-    bank = _prepare_feature_banks(templates)
-    _FEATURE_BANK_CACHE = (templates, bank)
-    return bank
+    with _FEATURE_BANK_CACHE_LOCK:
+        cached = _FEATURE_BANK_CACHE
+        if cached is not None and cached[0] is templates:
+            return cached[1]
+        bank = _prepare_feature_banks(templates)
+        _FEATURE_BANK_CACHE = (templates, bank)
+        return bank
 
 
 def _rect_overlap(a: ImageRect, b: ImageRect) -> float:
@@ -413,23 +425,21 @@ def classify_inventory(
     prepared_items = _get_feature_banks(templates)
     candidates: list[TemplateCandidate] = []
 
-    worker_count = _inference_worker_count(len(prepared_items))
-    if worker_count > 1 and len(prepared_items) >= 4:
-        with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="match") as pool:
-            for found in pool.map(
-                lambda item: _match_item_candidates(
-                    item,
-                    coarse_img,
-                    coarse_sq,
-                    gray_f,
-                    gray_sq,
-                    region_bgr,
-                    min_gray,
-                    min_color,
-                ),
-                prepared_items,
-            ):
-                candidates.extend(found)
+    if _INFERENCE_EXECUTOR is not None and len(prepared_items) >= 4:
+        for found in _INFERENCE_EXECUTOR.map(
+            lambda item: _match_item_candidates(
+                item,
+                coarse_img,
+                coarse_sq,
+                gray_f,
+                gray_sq,
+                region_bgr,
+                min_gray,
+                min_color,
+            ),
+            prepared_items,
+        ):
+            candidates.extend(found)
     else:
         for item in prepared_items:
             candidates.extend(
