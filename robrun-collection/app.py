@@ -253,6 +253,16 @@ class AppState:
             self._prime_existing_screenshots(folder)
             self.status = f"Watching {folder}"
 
+    def _adopt_discovered_folder(self, folder: Path) -> Path | None:
+        """Adopt an automatically discovered folder without replaying its history."""
+        with self.lock:
+            if self.folder is None:
+                self.folder = folder
+                self.seen_files.clear()
+                self._prime_existing_screenshots(folder)
+                self.status = f"Watching {folder}"
+            return self.folder
+
     def set_status(self, message: str) -> None:
         with self.lock:
             self.status = message
@@ -383,12 +393,9 @@ class AppState:
                 self.last_discovery = now
                 discovered = steam_watcher.find_screenshot_folders()
                 if discovered:
-                    folder = discovered[0]
+                    folder = self._adopt_discovered_folder(discovered[0])
                     with self.lock:
-                        if self.folder is None:
-                            self.folder = folder
-                            self.seen_files.clear()
-                            self.status = f"Watching {folder}"
+                        folder = self.folder
             if folder is None or not folder.is_dir():
                 continue
 
@@ -822,11 +829,12 @@ async function poll() {
     document.getElementById("dot").classList.toggle("on", st.watching);
     document.getElementById("watchLabel").textContent = st.watching ? "Watching F12" : "No folder";
     document.getElementById("recycleChk").checked = Boolean(st.auto_recycle);
-    document.getElementById("status").textContent = stickyError || st.status;
     if (st.analysis && st.analysis.id !== lastId) {
       lastId = st.analysis.id;
+      stickyError = null;
       render(st.analysis);
     }
+    document.getElementById("status").textContent = stickyError || st.status;
   } catch (e) {}
 }
 
@@ -858,11 +866,18 @@ document.getElementById("fileInput").addEventListener("change", e => {
   if (e.target.files[0]) uploadFile(e.target.files[0]);
 });
 document.getElementById("recycleChk").addEventListener("change", async e => {
-  await fetch("/api/settings", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": CSRF_TOKEN },
-    body: JSON.stringify({ auto_recycle: e.target.checked }),
-  });
+  try {
+    const res = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": CSRF_TOKEN },
+      body: JSON.stringify({ auto_recycle: e.target.checked }),
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || "Could not update Auto-Recycle");
+    stickyError = null;
+  } catch (error) {
+    stickyError = `Settings failed: ${error.message || "connection error"}`;
+  }
   poll();
 });
 document.getElementById("reBtn").addEventListener("click", async () => {
@@ -892,12 +907,19 @@ document.getElementById("reBtn").addEventListener("click", async () => {
 });
 document.getElementById("folderBtn").addEventListener("click", async () => {
   const next = prompt("Steam screenshot folder path:", lastFolder);
-  if (!next) return;
-  await fetch("/api/folder", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": CSRF_TOKEN },
-    body: JSON.stringify({ folder: next }),
-  });
+  if (!next || !next.trim()) return;
+  try {
+    const res = await fetch("/api/folder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": CSRF_TOKEN },
+      body: JSON.stringify({ folder: next }),
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || "Could not select screenshot folder");
+    stickyError = null;
+  } catch (error) {
+    stickyError = `Folder change failed: ${error.message || "connection error"}`;
+  }
   poll();
 });
 
@@ -1077,6 +1099,8 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535.")
 
     initial_folder = None
     if args.folder is not None:
