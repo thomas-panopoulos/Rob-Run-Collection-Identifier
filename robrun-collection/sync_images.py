@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from rob_run.types import SyncError
+
 API_URL = "https://metaforge.app/api/rob-run/items"
 STATIC_ROOT = "https://static.metaforge.app/rob-run/items/"
 API_HOST = "metaforge.app"
@@ -36,10 +38,6 @@ MAX_IMAGE_BYTES = 12 * 1024 * 1024
 ICON_NAME = re.compile(r"^[A-Za-z0-9_-]{1,160}$")
 STATE_VERSION = 1
 API_KEY_FILE = Path(__file__).with_name("api.txt")
-
-
-class SyncError(Exception):
-    """A safe, user-displayable synchronization error."""
 
 
 class AllowlistedRedirects(urllib.request.HTTPRedirectHandler):
