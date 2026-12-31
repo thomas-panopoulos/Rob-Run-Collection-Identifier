@@ -13,12 +13,23 @@ import json
 import os
 import re
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
+
+from rob_run.types import (
+    ClassificationError,
+    FeatureBankCache,
+    ItemMatch,
+    PreparedItem,
+    PreparedTemplate,
+    Template,
+    TemplateGroups,
+    TemplateVariant,
+)
 
 cv2.setNumThreads(1)
 
@@ -32,66 +43,7 @@ COARSE_MIN_SCORE = 0.58
 WORKERS = max(1, min(16, os.cpu_count() or 1))
 
 
-class ClassificationError(Exception):
-    """Invalid image, catalog, or inventory geometry."""
-
-
-@dataclass(frozen=True)
-class Template:
-    slug: str
-    name: str
-    icon: str
-    width_cells: int
-    height_cells: int
-    color: np.ndarray
-    mask: np.ndarray
-
-
-@dataclass(frozen=True)
-class ItemMatch:
-    slug: str
-    name: str
-    icon: str
-    column: int
-    row: int
-    width_cells: int
-    height_cells: int
-    confidence: float
-    ambiguous: bool
-
-
-@dataclass(frozen=True)
-class PreparedTemplate:
-    """Precomputed masked correlation statistics for a template variant."""
-
-    centred: np.ndarray
-    weight: np.ndarray
-    count: float
-    energy: float
-
-
-@dataclass(frozen=True)
-class TemplateVariant:
-    gray: np.ndarray
-    mask: np.ndarray
-    color: np.ndarray
-    prepared: PreparedTemplate
-
-
-@dataclass(frozen=True)
-class PreparedItem:
-    template: Template
-    variants: tuple[TemplateVariant, ...]
-    coarse: tuple[tuple[tuple[int, int], PreparedTemplate], ...]
-    max_width: int
-    max_height: int
-
-
-_FEATURE_BANK_CACHE: tuple[
-    dict[tuple[int, int], list[Template]],
-    list[PreparedItem],
-] | None = None
-
+_FEATURE_BANK_CACHE: FeatureBankCache | None = None
 
 def parse_item_size(value: Any) -> tuple[int, int] | None:
     if not isinstance(value, str):
@@ -111,7 +63,7 @@ def load_templates(
     *,
     allowed_slugs: set[str] | None = None,
     override_dir: Path | None = None,
-) -> dict[tuple[int, int], list[Template]]:
+) -> TemplateGroups:
     try:
         catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
@@ -234,7 +186,7 @@ def _template_scales(template: Template) -> tuple[float, ...]:
 
 
 def _prepare_feature_banks(
-    templates: dict[tuple[int, int], list[Template]],
+    templates: TemplateGroups,
 ) -> list[PreparedItem]:
     """Build multi-scale fine variants and half-resolution coarse templates once."""
     prepared_items: list[PreparedItem] = []
