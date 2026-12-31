@@ -2,3 +2,9 @@
 /cache/
 /api.txt
 /Pasted Image - collections cyan.png
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+/build/
+/dist/
