@@ -23,10 +23,13 @@ import numpy as np
 from rob_run.types import (
     ClassificationError,
     FeatureBankCache,
+    ImageRect,
+    InventoryBox,
     ItemMatch,
     PreparedItem,
     PreparedTemplate,
     Template,
+    TemplateCandidate,
     TemplateGroups,
     TemplateVariant,
 )
@@ -88,7 +91,7 @@ def load_templates(
     if not isinstance(catalog, dict) or not isinstance(catalog.get("items"), list):
         raise ClassificationError("Catalog is missing its items list.")
 
-    grouped: dict[tuple[int, int], list[Template]] = {}
+    grouped: TemplateGroups = {}
     seen: set[tuple[str, str]] = set()
     for item in catalog["items"]:
         if not isinstance(item, dict):
@@ -241,7 +244,7 @@ def _prepare_feature_banks(
             else:
                 coarse_indices = (mid_index,)
 
-            coarse_list: list[tuple[tuple[int, int], PreparedTemplate]] = []
+            coarse_list: list[CoarseTemplate] = []
             for idx in dict.fromkeys(coarse_indices):
                 variant = variants[idx]
                 c_gray = cv2.resize(variant.gray, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
@@ -267,7 +270,7 @@ def _prepare_feature_banks(
 
 
 def _get_feature_banks(
-    templates: dict[tuple[int, int], list[Template]],
+    templates: TemplateGroups,
 ) -> list[PreparedItem]:
     """Reuse prepared template banks for repeated screenshots with the same catalog."""
     global _FEATURE_BANK_CACHE
@@ -279,7 +282,7 @@ def _get_feature_banks(
     return bank
 
 
-def _rect_overlap(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
+def _rect_overlap(a: ImageRect, b: ImageRect) -> float:
     x1, y1 = max(a[0], b[0]), max(a[1], b[1])
     x2, y2 = min(a[2], b[2]), min(a[3], b[3])
     intersection = max(0, x2 - x1) * max(0, y2 - y1)
@@ -305,7 +308,7 @@ def _match_item_candidates(
     region_bgr: np.ndarray,
     min_gray_confidence: float,
     min_color_confidence: float,
-) -> list[tuple[float, Template, tuple[int, int, int, int]]]:
+) -> list[TemplateCandidate]:
     scores = np.full(coarse_img.shape, -1.0, dtype=np.float32)
     for shape, prepared in item.coarse:
         if shape[0] >= coarse_img.shape[0] or shape[1] >= coarse_img.shape[1]:
@@ -356,7 +359,7 @@ def _match_item_candidates(
 
 def classify_inventory(
     image_bgr: np.ndarray,
-    box: tuple[int, int, int, int],
+    box: InventoryBox,
     templates: dict[tuple[int, int], list[Template]],
     *,
     min_confidence: float = 0.82,
@@ -445,7 +448,7 @@ def classify_inventory(
     candidates.sort(key=lambda entry: entry[0], reverse=True)
 
     accepted: list[ItemMatch] = []
-    used_rects: list[tuple[int, int, int, int]] = []
+    used_rects: list[ImageRect] = []
     for score, template, rect in candidates:
         if any(_rect_overlap(rect, seen) > 0.35 for seen in used_rects):
             continue
@@ -490,7 +493,7 @@ def classify_inventory(
     return sorted(accepted, key=lambda match: (match.row, match.column))
 
 
-def parse_box(value: str) -> tuple[int, int, int, int]:
+def parse_box(value: str) -> ImageRect:
     """Parse an inventory rectangle passed as X,Y,WIDTH,HEIGHT."""
     try:
         parts = tuple(int(part.strip()) for part in value.split(","))
