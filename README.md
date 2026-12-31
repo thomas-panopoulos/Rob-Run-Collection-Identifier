@@ -89,6 +89,8 @@ python app.py --no-browser
 
 You can combine these options. The app binds to localhost only; it is not intended to be exposed to your network.
 
+Inference uses a shared CPU thread pool. Set `ROB_RUN_WORKERS` before launching to cap its size (for example, `$env:ROB_RUN_WORKERS = "4"` in PowerShell). Set it to `1` to run matching sequentially. The default uses the available CPU count, capped at 16 workers.
+
 ## Build a standalone Windows executable
 
 First complete the setup above, including `python sync_images.py`, so the item cache exists. Then run:
