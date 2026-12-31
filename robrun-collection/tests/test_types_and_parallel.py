@@ -42,6 +42,7 @@ class ParallelInferenceTests(unittest.TestCase):
         with (
             patch.object(classifier, "_get_feature_banks", return_value=[object()] * 4),
             patch.object(classifier, "_match_item_candidates", return_value=[]),
+            patch.object(classifier, "_inference_worker_count", return_value=4),
             patch.object(classifier, "ThreadPoolExecutor") as executor,
         ):
             executor.return_value.__enter__.return_value = pool
