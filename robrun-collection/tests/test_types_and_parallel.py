@@ -1,5 +1,7 @@
 import os
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -52,6 +54,28 @@ class ParallelInferenceTests(unittest.TestCase):
 
         self.assertEqual(results, [])
         pool.map.assert_called_once()
+
+    def test_shared_executor_runs_template_matches_concurrently(self):
+        image = np.zeros((558, 372, 3), dtype=np.uint8)
+        barrier = threading.Barrier(4)
+
+        def wait_for_other_workers(*_args):
+            barrier.wait(timeout=5)
+            return []
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            with (
+                patch.object(classifier, "_get_feature_banks", return_value=[object()] * 4),
+                patch.object(classifier, "_match_item_candidates", side_effect=wait_for_other_workers),
+                patch.object(classifier, "_INFERENCE_EXECUTOR", executor),
+            ):
+                results = classifier.classify_inventory(
+                    image,
+                    (0, 0, 372, 558),
+                    {},
+                )
+
+        self.assertEqual(results, [])
 
 
 if __name__ == "__main__":
